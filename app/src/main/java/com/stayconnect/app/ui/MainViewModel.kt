@@ -579,6 +579,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         Graph.servers.chooseActiveIfNeeded()
         Graph.notary.info()
         Graph.market.refreshLedger()
+        if (!Graph.settings.selfHostedNotary && !Graph.settings.nodePersistent) {
+            NodeService.setEnabled(context, false)
+        }
         say(
             str(
                 if (Graph.settings.selfHostedNotary) R.string.notary_remote_unavailable

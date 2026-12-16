@@ -10,7 +10,16 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Proxy
+import java.net.URI
 import java.util.concurrent.TimeUnit
+
+internal fun endpointLabel(url: String): String = runCatching {
+    val uri = URI(url)
+    val host = uri.host?.removePrefix("[")?.removeSuffix("]") ?: return@runCatching "invalid endpoint"
+    val hostLabel = if (':' in host) "[$host]" else host
+    val port = uri.port.takeIf { it >= 0 } ?: if (uri.scheme == "https") 443 else 80
+    "$hostLabel:$port"
+}.getOrDefault("invalid endpoint")
 
 class P2pException(val code: Int, message: String) : IOException(message)
 

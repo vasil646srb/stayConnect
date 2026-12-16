@@ -26,6 +26,7 @@ import kotlinx.serialization.json.put
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.ConcurrentHashMap
@@ -300,12 +301,28 @@ object YggNode {
 
     private fun socksOpen(): Boolean = runCatching {
         Socket().use { socket ->
-            socket.soTimeout = 500
+            socket.soTimeout = 1_500
             socket.connect(InetSocketAddress("127.0.0.1", SOCKS_PORT), 300)
-            socket.getOutputStream().write(byteArrayOf(5, 1, 0))
-            socket.getOutputStream().flush()
+            val output = socket.getOutputStream()
             val input = socket.getInputStream()
-            input.read() == 5 && input.read() == 0
+            output.write(byteArrayOf(5, 1, 0))
+            output.flush()
+            if (input.read() != 5 || input.read() != 0) return@use false
+            val destination = InetAddress.getByName(address ?: return@use false).address
+            if (destination.size != 16) return@use false
+            output.write(
+                byteArrayOf(5, 1, 0, 4) + destination +
+                    byteArrayOf((STORE_PORT shr 8).toByte(), STORE_PORT.toByte())
+            )
+            output.flush()
+            val response = ByteArray(22)
+            var received = 0
+            while (received < response.size) {
+                val count = input.read(response, received, response.size - received)
+                if (count < 0) return@use false
+                received += count
+            }
+            response[0] == 5 && response[2] == 0 && response[3] == 4
         }
     }.getOrDefault(false)
 

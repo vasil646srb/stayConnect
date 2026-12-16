@@ -1,6 +1,7 @@
 package com.stayconnect.app.p2p
 
 import android.util.Log
+import com.stayconnect.app.AppLog
 import com.stayconnect.app.Settings
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -69,14 +70,22 @@ class ServerRegistry(private val dao: P2pDao, private val client: P2pClient, pri
         val started = System.currentTimeMillis()
         val raw = try {
             client.call("GET", "${s.url}/n/v1/info")
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "probe ${s.url} failed: ${e.javaClass.simpleName}: ${e.message}", e)
+            AppLog.w(
+                "servers",
+                "HTTP probe ${endpointLabel(s.url)} failed: ${e.javaClass.simpleName}: ${e.message?.take(160)}",
+            )
             report(s.url, false)
             return dao.server(s.url) ?: s
         }
         val rtt = (System.currentTimeMillis() - started).toInt().coerceAtLeast(1)
+        AppLog.i("servers", "HTTP response from ${endpointLabel(s.url)} (${raw.size} bytes, ${rtt} ms)")
         val r = BinReader(raw)
         val key = r.fixed(32).toHex()
+        AppLog.i("servers", "HTTP service reachable at ${endpointLabel(s.url)} (${rtt} ms, notary ${key.take(12)})")
         repeat(6) { r.u32() }
         r.u8()
         val cluster = if (r.hasMore()) (0 until r.uv().toInt().coerceAtMost(32)).map { r.str(256) } else emptyList()

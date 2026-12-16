@@ -15,6 +15,12 @@ class ServerRegistryTest {
     }
 
     @Test
+    fun endpointLabelsExcludePathsAndHandleIpv6() {
+        assertEquals("[200:1::1]:8080", endpointLabel("http://[200:1::1]:8080/n/v1/info"))
+        assertEquals("wifi.example.com:443", endpointLabel("https://wifi.example.com/api"))
+    }
+
+    @Test
     fun bootstrapIsYggdrasil() {
         assertTrue(ServerRegistry.BOOTSTRAP.all { P2pClient.isYggUrl(it) })
     }

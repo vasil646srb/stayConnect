@@ -107,10 +107,8 @@ object Graph {
         startNotaryEngine()
         StorageServer.start(app)
         if (newlyEnabled) AppLog.i("notary", "external notaries unavailable; using local ledger ${notaryEngine?.notaryHex}")
-        if (!YggNode.persistent) {
-            runCatching { NodeService.ensureRunning(app) }
-                .onFailure { AppLog.w("notary", "could not start persistent node service: ${it.message}") }
-        }
+        runCatching { NodeService.ensureRunning(app) }
+            .onFailure { AppLog.w("notary", "could not start persistent node service: ${it.message}") }
     }
 
     /**
@@ -137,10 +135,6 @@ object Graph {
             settings.electionFallbackNotaryKey = null
             settings.electionFallbackNotaryInfoHex = null
             settings.electionNotaryOverride = false
-        }
-        if (!settings.nodePersistent && !settings.notaryEnabled) {
-            runCatching { NodeService.setEnabled(app, false) }
-                .onFailure { AppLog.w("notary", "could not stop persistent node service: ${it.message}") }
         }
     }
 

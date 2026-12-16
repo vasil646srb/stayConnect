@@ -233,6 +233,7 @@ class Crawler(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            AppLog.w("net", "P2P endpoint ${endpointLabel(base)} unavailable: ${e.javaClass.simpleName}: ${e.message?.take(160)}")
             if (peer != null) {
                 val cur = dao.peer(peer.signKey) ?: peer
                 dao.upsertPeer(cur.copy(lastTry = now, failures = cur.failures + 1))

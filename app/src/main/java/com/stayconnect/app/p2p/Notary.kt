@@ -220,9 +220,11 @@ class NotaryClient(
                     registry.report(base, true)
                     throw e
                 }
+                AppLog.w("notary", "${endpointLabel(base)} returned HTTP ${e.code}: ${e.message}")
                 registry.report(base, false)
                 last = e
             } catch (e: java.io.IOException) {
+                AppLog.w("notary", "${endpointLabel(base)} connection failed: ${e.javaClass.simpleName}: ${e.message?.take(160)}")
                 synchronized(failLock) { failed[base] = System.currentTimeMillis() }
                 registry.report(base, false)
                 last = e
