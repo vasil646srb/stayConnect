@@ -322,7 +322,7 @@ object YggNode {
                 if (count < 0) return@use false
                 received += count
             }
-            response[0] == 5 && response[2] == 0 && response[3] == 4
+            response[0].toInt() == 5 && response[2].toInt() == 0 && response[3].toInt() == 4
         }
     }.getOrDefault(false)
 
