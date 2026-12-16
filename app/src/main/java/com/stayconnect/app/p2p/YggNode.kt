@@ -34,12 +34,12 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Узел Yggdrasil (yggdrasil-lite tcp_node) как дочерний процесс.
- * Исходящие соединения — через его SOCKS5, входящие с оверлейного порта 7700 — на StorageServer.
+ * Исходящие соединения — через локальный connect API узла, входящие с оверлейного порта 7700 — на StorageServer.
  * Узел работает, пока он кому-то нужен (acquire/release) или включён постоянный режим.
  */
 object YggNode {
     const val STORE_PORT = 7700
-    const val SOCKS_PORT = 17710
+    const val CONNECT_API_PORT = 17711
     private const val TAG = "YggNode"
     private const val PEERS_URL = "https://publicpeers.neilalexander.dev/publicnodes.json"
 
@@ -86,7 +86,7 @@ object YggNode {
             stopJob?.cancel()
             if (process?.isAlive != true) start(context.applicationContext)
         }
-        // Проверка SOCKS — это сетевой сокет: только не в главном потоке (иначе NetworkOnMainThreadException).
+        // Проверка локального connect API использует сокет: только не в главном потоке.
         return withContext(Dispatchers.IO) { awaitReady() }
     }
 
@@ -160,7 +160,7 @@ object YggNode {
         val key = File(context.filesDir, "ygg.key")
         val cmd = mutableListOf(
             exe.absolutePath, "--key", key.absolutePath,
-            "--socks", "127.0.0.1:$SOCKS_PORT", "--forward", "$STORE_PORT", "--open", "$STORE_PORT",
+            "--connect-api", "127.0.0.1:$CONNECT_API_PORT", "--forward", "$STORE_PORT", "--open", "$STORE_PORT",
             "--target", settings.yggTargetPeers.toString(),
             "--peer-timeout", settings.yggPeerTimeoutSeconds.toString(),
             "--quality-interval", settings.yggQualityIntervalSeconds.toString(),
@@ -183,7 +183,7 @@ object YggNode {
         lastLoggedPeerRtt.clear()
         readyLogged = false
         lastReadinessFailureLog = 0L
-        AppLog.i(TAG, "tcp_node started; SOCKS=$SOCKS_PORT, storage=$STORE_PORT")
+        AppLog.i(TAG, "tcp_node started; connect API=$CONNECT_API_PORT, storage=$STORE_PORT")
         scope.launch { readOutput(p) }
     }
 
@@ -276,53 +276,40 @@ object YggNode {
         }
     }
 
-    /** Готов, когда известен адрес и слушает SOCKS. Пиры подключаются ещё несколько секунд. */
+    /** Готов, когда известен адрес и локальный connect API достигает собственного storage-порта. */
     private suspend fun awaitReady(): Boolean {
         val ready = withTimeoutOrNull(30_000) {
             while (true) {
                 if (process?.isAlive != true) return@withTimeoutOrNull false
-                if (address != null && socksOpen()) return@withTimeoutOrNull true
+                if (address != null && connectApiOpen()) return@withTimeoutOrNull true
                 delay(300)
             }
             @Suppress("UNREACHABLE_CODE") false
         } ?: false
         if (ready && !readyLogged) {
             readyLogged = true
-            AppLog.i(TAG, "local SOCKS ready; peers currently=${status.value.peersUp}")
+            AppLog.i(TAG, "local connect API ready; peers currently=${status.value.peersUp}")
         } else if (!ready && System.currentTimeMillis() - lastReadinessFailureLog >= 30_000) {
             lastReadinessFailureLog = System.currentTimeMillis()
             AppLog.w(
                 TAG,
-                "node readiness timed out: running=${status.value.running}, address=${status.value.address}, SOCKS=${socksOpen()}",
+                "node readiness timed out: running=${status.value.running}, address=${status.value.address}, connectAPI=${connectApiOpen()}",
             )
         }
         return ready
     }
 
-    private fun socksOpen(): Boolean = runCatching {
+    private fun connectApiOpen(): Boolean = runCatching {
         Socket().use { socket ->
             socket.soTimeout = 1_500
-            socket.connect(InetSocketAddress("127.0.0.1", SOCKS_PORT), 300)
-            val output = socket.getOutputStream()
-            val input = socket.getInputStream()
-            output.write(byteArrayOf(5, 1, 0))
-            output.flush()
-            if (input.read() != 5 || input.read() != 0) return@use false
+            socket.connect(InetSocketAddress("127.0.0.1", CONNECT_API_PORT), 300)
             val destination = InetAddress.getByName(address ?: return@use false).address
             if (destination.size != 16) return@use false
-            output.write(
-                byteArrayOf(5, 1, 0, 4) + destination +
-                    byteArrayOf((STORE_PORT shr 8).toByte(), STORE_PORT.toByte())
-            )
+            val output = socket.getOutputStream()
+            output.write(byteArrayOf(0x59, 0x47, 0x43, 0x31) + destination +
+                byteArrayOf((STORE_PORT shr 8).toByte(), STORE_PORT.toByte()))
             output.flush()
-            val response = ByteArray(22)
-            var received = 0
-            while (received < response.size) {
-                val count = input.read(response, received, response.size - received)
-                if (count < 0) return@use false
-                received += count
-            }
-            response[0].toInt() == 5 && response[2].toInt() == 0 && response[3].toInt() == 4
+            socket.getInputStream().read() == 0
         }
     }.getOrDefault(false)
 

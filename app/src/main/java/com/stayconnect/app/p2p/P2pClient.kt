@@ -8,7 +8,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URI
 import java.util.concurrent.TimeUnit
@@ -25,7 +24,7 @@ class P2pException(val code: Int, message: String) : IOException(message)
 
 data class IndexItem(val id: ByteArray, val cid: ByteArray, val version: Long)
 
-/** HTTP поверх Yggdrasil: все запросы к адресам 200::/7 идут через SOCKS локального узла. */
+/** HTTP поверх Yggdrasil: Ygg-адрес и порт соединения передаются узлу при каждом запросе. */
 class P2pClient {
     private val direct = OkHttpClient.Builder()
         .addNetworkInterceptor(cleartextGuard)
@@ -33,7 +32,8 @@ class P2pClient {
         .readTimeout(30, TimeUnit.SECONDS)
         .build()
     private val viaYgg = direct.newBuilder()
-        .proxy(Proxy(Proxy.Type.SOCKS, InetSocketAddress("127.0.0.1", YggNode.SOCKS_PORT)))
+        .proxy(Proxy.NO_PROXY)
+        .socketFactory(YggSocketFactory())
         // Узел оверлея либо отвечает сразу, либо его нет: дольше 12 секунд ждать бессмысленно,
         // иначе весь цикл обновления растягивается на минуты.
         .connectTimeout(12, TimeUnit.SECONDS)

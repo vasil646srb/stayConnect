@@ -1,0 +1,169 @@
+--- a/src/bin/tcp_node.rs
++++ b/src/bin/tcp_node.rs
+@@ -245,0 +246,2 @@
++    /// Loopback-only dynamic connection API for outbound IPv6/Ygg connections.
++    connect_api: Option<SocketAddr>,
+@@ -263,0 +266 @@
++  --connect-api ADDR:PORT   loopback API for dynamic Ygg IPv6 TCP connections
+@@ -303 +306 @@
+-    let mut a = Args { key: None, connects: Vec::new(), peers: None, allow: Vec::new(), target: 3, peer_timeout_secs: 5, ping_replies: false, send: None, ping: None, html: None, api: None, html_port: HTML_PORT, quality_ms: DEFAULT_RECHECK_MS, forwards: Vec::new(), forwards_udp: Vec::new(), proxy_ports: Vec::new(), open_ports: Vec::new(), max_conns: None, conn_buf_kb: None, send_udp: None, lan_upstream: false, no_public: false, listen: None, lan_target: None, socks: None };
++    let mut a = Args { key: None, connects: Vec::new(), peers: None, allow: Vec::new(), target: 3, peer_timeout_secs: 5, ping_replies: false, send: None, ping: None, html: None, api: None, html_port: HTML_PORT, quality_ms: DEFAULT_RECHECK_MS, forwards: Vec::new(), forwards_udp: Vec::new(), proxy_ports: Vec::new(), open_ports: Vec::new(), max_conns: None, conn_buf_kb: None, send_udp: None, lan_upstream: false, no_public: false, listen: None, lan_target: None, socks: None, connect_api: None };
+@@ -318,0 +322,8 @@
++            "--connect-api" => {
++                let addr: SocketAddr = it.next().and_then(|v| v.parse().ok()).unwrap_or_else(|| usage());
++                if !addr.ip().is_loopback() || addr.port() == 0 {
++                    eprintln!("--connect-api must bind to a loopback address and a nonzero port");
++                    std::process::exit(2);
++                }
++                a.connect_api = Some(addr);
++            }
+@@ -461 +472 @@
+-struct SocksRequest {
++struct OutboundRequest {
+@@ -464,0 +476,16 @@
++    protocol: ConnectProtocol,
++}
++
++#[derive(Clone, Copy)]
++enum ConnectProtocol {
++    Socks5,
++    LocalApi,
++}
++
++impl ConnectProtocol {
++    fn response(self, success: bool, failure_code: u8) -> Vec<u8> {
++        match self {
++            Self::Socks5 => socks_reply(if success { 0 } else { failure_code }).to_vec(),
++            Self::LocalApi => vec![u8::from(!success)],
++        }
++    }
+@@ -479 +506 @@
+-fn socks_handshake(mut stream: TcpStream) -> Result<SocksRequest, String> {
++fn socks_handshake(mut stream: TcpStream) -> Result<OutboundRequest, String> {
+@@ -521 +548,17 @@
+-    Ok(SocksRequest { stream, address, port })
++    Ok(OutboundRequest { stream, address, port, protocol: ConnectProtocol::Socks5 })
++}
++
++fn connect_api_handshake(mut stream: TcpStream) -> Result<OutboundRequest, String> {
++    stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
++    stream.set_write_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
++    let mut request = [0; 22];
++    stream.read_exact(&mut request).map_err(|e| e.to_string())?;
++    let address = Ipv6Addr::from(<[u8; 16]>::try_from(&request[4..20]).unwrap());
++    let port = u16::from_be_bytes([request[20], request[21]]);
++    if &request[..4] != b"YGC1" || address.octets()[0] & 0xfe != 0x02 || port == 0 {
++        stream.write_all(&[1]).map_err(|e| e.to_string())?;
++        return Err("invalid dynamic connect request".into());
++    }
++    stream.set_read_timeout(None).map_err(|e| e.to_string())?;
++    stream.set_write_timeout(None).map_err(|e| e.to_string())?;
++    Ok(OutboundRequest { stream, address, port, protocol: ConnectProtocol::LocalApi })
+@@ -537 +580 @@
+-    socks_pending: bool,
++    connect_pending: Option<ConnectProtocol>,
+@@ -542 +585 @@
+-        Self { sock, to_local: Vec::new(), to_local_off: 0, local_eof: false, remote_eof: false, shut_wr: false, label, socks_pending: false }
++        Self { sock, to_local: Vec::new(), to_local_off: 0, local_eof: false, remote_eof: false, shut_wr: false, label, connect_pending: None }
+@@ -1214 +1257 @@
+-    let (socks_tx, socks_rx) = mpsc::channel::<SocksRequest>();
++    let (outbound_tx, outbound_rx) = mpsc::channel::<OutboundRequest>();
+@@ -1223,0 +1267,9 @@
++    let connect_api_listener = if let Some(addr) = args.connect_api {
++        let listener = TcpListener::bind(addr)
++            .map_err(|e| format!("--connect-api: cannot listen on {addr}: {e}"))?;
++        listener.set_nonblocking(true)?;
++        println!("connect API:    listening on {addr} (Ygg IPv6 only)");
++        Some(listener)
++    } else {
++        None
++    };
+@@ -1563 +1615 @@
+-                let tx = socks_tx.clone();
++                let tx = outbound_tx.clone();
+@@ -1572 +1624,13 @@
+-        while let Ok(mut request) = socks_rx.try_recv() {
++        if let Some(listener) = &connect_api_listener {
++            while let Ok((stream, _)) = listener.accept() {
++                let tx = outbound_tx.clone();
++                std::thread::spawn(move || match connect_api_handshake(stream) {
++                    Ok(request) => {
++                        let _ = tx.send(request);
++                    }
++                    Err(error) => eprintln!("connect API: {error}"),
++                });
++            }
++        }
++        while let Ok(mut request) = outbound_rx.try_recv() {
++            let protocol = request.protocol;
+@@ -1575 +1639 @@
+-                socks_fail(&mut request.stream, 1);
++                let _ = request.stream.write_all(&protocol.response(false, 1));
+@@ -1581 +1645 @@
+-                    println!("SOCKS5 tcp {id}: connecting to {label}");
++                    println!("outbound tcp {id}: connecting to {label}");
+@@ -1583 +1647 @@
+-                    bridge.socks_pending = true;
++                    bridge.connect_pending = Some(protocol);
+@@ -1587 +1651 @@
+-                    socks_fail(&mut request.stream, 1);
++                    let _ = request.stream.write_all(&protocol.response(false, 1));
+@@ -1631,3 +1695,2 @@
+-                        if b.socks_pending {
+-                            b.to_local.extend_from_slice(&socks_reply(0));
+-                            b.socks_pending = false;
++                        if let Some(protocol) = b.connect_pending.take() {
++                            b.to_local.extend_from_slice(&protocol.response(true, 1));
+@@ -1645 +1708 @@
+-                        if b.socks_pending {
++                        if let Some(protocol) = b.connect_pending.take() {
+@@ -1648 +1711 @@
+-                            let _ = b.sock.write_all(&socks_reply(5));
++                            let _ = b.sock.write_all(&protocol.response(false, 5));
+@@ -1999,0 +2063,46 @@
++    }
++}
++
++#[cfg(test)]
++mod connect_api_tests {
++    use super::*;
++
++    #[test]
++    fn dynamic_api_accepts_ygg_ipv6_and_port() {
++        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
++        let address = listener.local_addr().unwrap();
++        let worker = std::thread::spawn(move || {
++            let (stream, _) = listener.accept().unwrap();
++            connect_api_handshake(stream)
++        });
++
++        let target = "200::1".parse::<Ipv6Addr>().unwrap();
++        let mut client = TcpStream::connect(address).unwrap();
++        client.write_all(b"YGC1").unwrap();
++        client.write_all(&target.octets()).unwrap();
++        client.write_all(&7700u16.to_be_bytes()).unwrap();
++
++        let request = worker.join().unwrap().unwrap();
++        assert_eq!(request.address, target);
++        assert_eq!(request.port, 7700);
++        assert!(matches!(request.protocol, ConnectProtocol::LocalApi));
++    }
++
++    #[test]
++    fn dynamic_api_rejects_non_ygg_destination() {
++        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
++        let address = listener.local_addr().unwrap();
++        let worker = std::thread::spawn(move || {
++            let (stream, _) = listener.accept().unwrap();
++            connect_api_handshake(stream)
++        });
++
++        let mut client = TcpStream::connect(address).unwrap();
++        client.write_all(b"YGC1").unwrap();
++        client.write_all(&Ipv6Addr::LOCALHOST.octets()).unwrap();
++        client.write_all(&7700u16.to_be_bytes()).unwrap();
++
++        assert!(worker.join().unwrap().is_err());
++        let mut response = [0];
++        client.read_exact(&mut response).unwrap();
++        assert_eq!(response, [1]);
