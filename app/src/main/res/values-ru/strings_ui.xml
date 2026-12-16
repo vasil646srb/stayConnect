@@ -713,10 +713,14 @@
     <string name="ocr_local_on">Локальный API включён</string>
     <string name="ocr_local_off">Локальный API выключен — используется OpenRouter</string>
     <string name="notary_title">Нотариус по выборам</string>
-    <string name="notary_desc">Телефон участвует в выборах нотариуса: живые узлы голосуют, избранный ведёт собственный журнал баллов. Журналы разных нотариусов не объединяются. Если телефон — единственный доступный узел, он может сразу избрать себя. P2P-данные синхронизируются, когда доступны другие узлы. Постоянный узел включается тоже.</string>
+    <string name="notary_desc">Если внешние нотариусы недоступны, телефон запускает собственный сервер и отдельный журнал баллов. Локальный журнал остаётся активным, пока вы вручную не переключитесь обратно. Журналы не объединяются. Для работы в сети включите постоянную ноду.</string>
     <string name="notary_starting">Запуск нотариуса…</string>
     <string name="notary_started">Телефон участвует в выборах нотариуса</string>
     <string name="notary_stopped">Телефон вышел из выборов нотариуса</string>
+    <string name="notary_use_remote">Переключиться на сетевого нотариуса</string>
+    <string name="notary_remote_switching">Ищу сетевого нотариуса…</string>
+    <string name="notary_remote_selected">Переключено на сетевого нотариуса</string>
+    <string name="notary_remote_unavailable">Сетевые нотариусы недоступны; телефон продолжает использовать локальный журнал</string>
     <string name="notary_not_ready">У узла ещё нет адреса оверлея — попробуйте ещё раз</string>
     <string name="elect_status">Выборы: срок %1$s · нотариус: %2$s · живых узлов: %3$s</string>
     <string name="p2p_node_title">Полная P2P-нода</string>

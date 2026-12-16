@@ -299,8 +299,14 @@ object YggNode {
     }
 
     private fun socksOpen(): Boolean = runCatching {
-        Socket().use { it.connect(InetSocketAddress("127.0.0.1", SOCKS_PORT), 300) }
-        true
+        Socket().use { socket ->
+            socket.soTimeout = 500
+            socket.connect(InetSocketAddress("127.0.0.1", SOCKS_PORT), 300)
+            socket.getOutputStream().write(byteArrayOf(5, 1, 0))
+            socket.getOutputStream().flush()
+            val input = socket.getInputStream()
+            input.read() == 5 && input.read() == 0
+        }
     }.getOrDefault(false)
 
     private fun stopLocked() {

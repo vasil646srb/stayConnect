@@ -376,6 +376,7 @@ private fun WalletAndNode(vm: MainViewModel) {
         )
     }
     val elect by vm.election.collectAsStateWithLifecycle()
+    val selfHostedNotary by vm.selfHostedNotary.collectAsStateWithLifecycle()
     if (notary) {
         val who = when {
             elect.notary == null -> str(R.string.elect_none)
@@ -387,6 +388,11 @@ private fun WalletAndNode(vm: MainViewModel) {
             style = MaterialTheme.typography.bodySmall,
             color = if (elect.iAm) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         )
+    }
+    if (selfHostedNotary) {
+        TextButton(onClick = vm::useRemoteNotary) {
+            Text(str(R.string.notary_use_remote))
+        }
     }
     OcrServeSection(persistent || notary)
     OutlinedButton(onClick = vm::crawlNow) { Text(str(R.string.s_a3382941)) }

@@ -94,7 +94,11 @@ class NodeService : Service() {
         if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         else startForeground(ID, n)
         scope.launch(Dispatchers.IO) {
-            while (Graph.settings.nodePersistent || Graph.settings.notaryEnabled) {
+            if (Graph.settings.selfHostedNotary) {
+                runCatching { Graph.startNotaryEngine() }
+                    .onFailure { Log.e("NodeService", "local notary startup failed", it) }
+            }
+            while (Graph.settings.nodePersistent || Graph.settings.notaryEnabled || Graph.settings.selfHostedNotary) {
                 val ready = runCatching { YggNode.setPersistent(this@NodeService, true) }
                     .onFailure { Log.e("NodeService", "node startup failed", it) }
                     .getOrDefault(false)
@@ -130,7 +134,7 @@ class NodeService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
-        if (!Graph.settings.nodePersistent && !Graph.settings.notaryEnabled) {
+        if (!Graph.settings.nodePersistent && !Graph.settings.notaryEnabled && !Graph.settings.selfHostedNotary) {
             val cleanupJob = SupervisorJob()
             CoroutineScope(cleanupJob + Dispatchers.IO).launch {
                 try {
@@ -150,8 +154,12 @@ class NodeService : Service() {
         fun setEnabled(context: Context, on: Boolean) {
             Graph.settings.nodePersistent = on
             val intent = Intent(context, NodeService::class.java)
-            if (on || Graph.settings.notaryEnabled) context.startForegroundService(intent)
+            if (on || Graph.settings.notaryEnabled || Graph.settings.selfHostedNotary) context.startForegroundService(intent)
             else context.stopService(intent)
+        }
+
+        fun ensureRunning(context: Context) {
+            context.startForegroundService(Intent(context, NodeService::class.java))
         }
     }
 }

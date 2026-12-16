@@ -713,10 +713,14 @@
     <string name="ocr_local_on">Local model API is on</string>
     <string name="ocr_local_off">Local model API is off — using OpenRouter</string>
     <string name="notary_title">Notary by election</string>
-    <string name="notary_desc">This phone takes part in notary elections: live nodes vote and the elected one keeps its own points ledger. Separate notary ledgers are not merged. If this is the only reachable node, it can elect itself immediately. P2P data syncs when peers are reachable. Turns the storage node on too.</string>
+    <string name="notary_desc">If external notaries cannot be reached, this phone starts its own server and uses a separate points ledger. The local ledger remains active until you switch back manually. Ledgers are never merged. Enable this phone as a persistent node too.</string>
     <string name="notary_starting">Starting the notary…</string>
     <string name="notary_started">Joined the notary elections</string>
     <string name="notary_stopped">Left the notary elections</string>
+    <string name="notary_use_remote">Switch back to a network notary</string>
+    <string name="notary_remote_switching">Checking for a network notary…</string>
+    <string name="notary_remote_selected">Switched to a network notary</string>
+    <string name="notary_remote_unavailable">No network notary is reachable; this phone continues using its local ledger</string>
     <string name="notary_not_ready">The node has no overlay address yet — try again</string>
     <string name="elect_status">Election: term %1$s · notary: %2$s · live nodes: %3$s</string>
     <string name="p2p_node_title">Full P2P node</string>

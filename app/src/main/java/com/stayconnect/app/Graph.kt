@@ -20,11 +20,15 @@ import com.stayconnect.app.p2p.hexToBytes
 import com.stayconnect.app.p2p.P2pClient
 import com.stayconnect.app.p2p.P2pDatabase
 import com.stayconnect.app.p2p.ServerRegistry
+import com.stayconnect.app.p2p.StorageServer
 import com.stayconnect.app.photo.PhotoAnalyzer
 import com.stayconnect.app.sync.SyncEngine
 import com.stayconnect.app.sync.SyncWorker
 import com.stayconnect.app.wigle.WigleClient
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.osmdroid.config.Configuration
 import java.io.File
 
@@ -70,15 +74,18 @@ object Graph {
     @Volatile
     var notaryEngine: NotaryCore? = null
         private set
+    private val notaryEngineMutex = Mutex()
+    private val _selfHostedNotary = MutableStateFlow(false)
+    val selfHostedNotary: StateFlow<Boolean> = _selfHostedNotary
 
     /** Запустить нотариуса на телефоне: восстановить журнал из базы и начать подписывать новые записи. */
-    suspend fun startNotaryEngine() {
+    suspend fun startNotaryEngine() = notaryEngineMutex.withLock {
+        if (notaryEngine != null) return@withLock
         val seedHex = settings.notaryOwnSeed ?: run {
             val s = com.google.crypto.tink.subtle.Random.randBytes(32)
             settings.notaryOwnSeed = s.toHex()
             s.toHex()
         }
-        notaryEngine?.close()
         val core = NotaryCore.open(seedHex.hexToBytes(), identity.signPub.toHex())
         core.load(p2pDao.ledger(core.notaryHex).map { it.raw })
         notaryEngine = core
@@ -90,6 +97,20 @@ object Graph {
         }
         settings.notaryKey = core.notaryHex
         settings.notaryInfoHex = core.info().toHex()
+    }
+
+    /** Автоматически включить собственный журнал, если ни один внешний нотариус недоступен. */
+    suspend fun startSelfHostedNotary() {
+        val newlyEnabled = !settings.selfHostedNotary
+        settings.selfHostedNotary = true
+        _selfHostedNotary.value = true
+        startNotaryEngine()
+        StorageServer.start(app)
+        if (newlyEnabled) AppLog.i("notary", "external notaries unavailable; using local ledger ${notaryEngine?.notaryHex}")
+        if (!YggNode.persistent) {
+            runCatching { NodeService.ensureRunning(app) }
+                .onFailure { AppLog.w("notary", "could not start persistent node service: ${it.message}") }
+        }
     }
 
     /**
@@ -108,6 +129,8 @@ object Graph {
         notaryEngine?.close()
         notaryEngine = null
         YggNode.notary = false
+        settings.selfHostedNotary = false
+        _selfHostedNotary.value = false
         if (settings.electionNotaryOverride) {
             settings.notaryKey = settings.electionFallbackNotaryKey
             settings.notaryInfoHex = settings.electionFallbackNotaryInfoHex
@@ -115,11 +138,16 @@ object Graph {
             settings.electionFallbackNotaryInfoHex = null
             settings.electionNotaryOverride = false
         }
+        if (!settings.nodePersistent && !settings.notaryEnabled) {
+            runCatching { NodeService.setEnabled(app, false) }
+                .onFailure { AppLog.w("notary", "could not stop persistent node service: ${it.message}") }
+        }
     }
 
     fun init(context: Context) {
         app = context.applicationContext
         Lang.init(app)
+        _selfHostedNotary.value = settings.selfHostedNotary
     }
 }
 
@@ -136,6 +164,7 @@ class StayConnectApp : Application() {
         SyncWorker.schedulePeriodic(this)
         CrawlWorker.schedule(this)
         if (Graph.settings.nodePersistent || Graph.settings.notaryEnabled) runCatching { NodeService.setEnabled(this, true) }
+        else if (Graph.settings.selfHostedNotary) runCatching { NodeService.ensureRunning(this) }
         // Участвует в выборах: движок нотариуса запустится, только если этот узел изберут.
         if (Graph.settings.notaryEnabled) runCatching { com.stayconnect.app.p2p.Election.start(this) }
     }

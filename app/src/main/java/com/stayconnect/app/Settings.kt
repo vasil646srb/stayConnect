@@ -144,6 +144,10 @@ class Settings(context: Context) {
         get() = p.getBoolean("notaryEnabled", false)
         set(v) = p.edit { putBoolean("notaryEnabled", v) }
 
+    var selfHostedNotary: Boolean
+        get() = p.getBoolean("selfHostedNotary", false)
+        set(v) = p.edit { putBoolean("selfHostedNotary", v) }
+
     /** Секретный ключ нотариуса этого телефона (hex 32-байтный seed Ed25519). Его публичная часть — ключ сети. */
     var notaryOwnSeed: String?
         get() = getSeedSecret("notaryOwnSeed")

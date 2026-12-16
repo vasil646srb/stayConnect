@@ -547,6 +547,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val notaryOn: Boolean get() = Graph.settings.notaryEnabled
 
     val election = com.stayconnect.app.p2p.Election.status
+    val selfHostedNotary = Graph.selfHostedNotary
 
     /**
      * Участвовать в выборах нотариуса. Узел рассылает пульс и голосует; движок нотариуса запускается,
@@ -566,6 +567,24 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             Graph.stopNotaryEngine()
             say(str(R.string.notary_stopped))
         }
+    }
+
+    fun useRemoteNotary() = inBackground("remote-notary", str(R.string.notary_remote_switching)) {
+        Graph.settings.notaryEnabled = false
+        com.stayconnect.app.p2p.Election.stop()
+        Graph.stopNotaryEngine()
+        Graph.settings.notaryKey = null
+        Graph.settings.notaryInfoHex = null
+        Graph.servers.discover(force = true)
+        Graph.servers.chooseActiveIfNeeded()
+        Graph.notary.info()
+        Graph.market.refreshLedger()
+        say(
+            str(
+                if (Graph.settings.selfHostedNotary) R.string.notary_remote_unavailable
+                else R.string.notary_remote_selected
+            )
+        )
     }
 
     fun publish(network: WifiNetwork, price: Int) = inBackground("publish-${network.uuid}", str(R.string.s_01633b37, network.ssid)) {

@@ -1,6 +1,8 @@
 package com.stayconnect.app.p2p
 
 import com.stayconnect.app.R
+import com.stayconnect.app.AppLog
+import com.stayconnect.app.Graph
 import com.stayconnect.app.str
 
 import android.content.Context
@@ -139,6 +141,7 @@ class LedgerState(
 
 /** Сколько не пробовать сервер после отказа. */
 private const val FAIL_COOLDOWN_MS = 60_000L
+private const val LOCAL_NOTARY_URL = "http://127.0.0.1:7700"
 
 /** Клиент нотариуса: регистрация устройства с аттестацией, заявки и журнал. */
 class NotaryClient(
@@ -185,12 +188,19 @@ class NotaryClient(
      * Ключ нотариуса у всех серверов кластера один, поэтому ответы взаимозаменяемы.
      */
     private suspend fun <T> anyServer(block: suspend (String) -> T): T {
+        if (settings.selfHostedNotary) {
+            Graph.startSelfHostedNotary()
+            return block(LOCAL_NOTARY_URL)
+        }
         var servers = registry.activeServers()
         if (servers.isEmpty()) {
             registry.discover()
             servers = registry.activeServers()
         }
-        if (servers.isEmpty()) throw IllegalStateException(str(R.string.s_5c80a0c2))
+        if (servers.isEmpty()) {
+            Graph.startSelfHostedNotary()
+            return block(LOCAL_NOTARY_URL)
+        }
         var last: Exception? = null
         for (base in servers) {
             val now = System.currentTimeMillis()
@@ -218,7 +228,13 @@ class NotaryClient(
                 last = e
             }
         }
-        throw last ?: IllegalStateException(str(R.string.s_8afa9033))
+        val failure = last ?: IllegalStateException(str(R.string.s_8afa9033))
+        if (failure is java.io.IOException || failure is IllegalStateException) {
+            AppLog.w("notary", "all external notary endpoints are unavailable; switching to the local ledger")
+            Graph.startSelfHostedNotary()
+            return block(LOCAL_NOTARY_URL)
+        }
+        throw failure
     }
 
     private fun P2pException.isUnavailableNotaryEndpoint(): Boolean =
